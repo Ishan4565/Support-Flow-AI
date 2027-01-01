@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   // The backend serves this app under /admin, next to the customer portal at /.
-  base: "/admin/",
+  base: "/",
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Bind IPv4 so both localhost and 127.0.0.1 work on Windows. Fail if the port is taken.
