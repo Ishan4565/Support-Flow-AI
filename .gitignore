@@ -1,0 +1,16 @@
+.venv/
+.tools/
+.env
+__pycache__/
+.pytest_cache/
+node_modules/
+customer-portal/dist/
+admin-portal/dist/
+frontend-before-split.tar.gz
+before-images-and-languages.tar.gz
+*.db
+database/uploads/
+*.db-wal
+*.db-shm
+ml/data/raw/
+*.log
