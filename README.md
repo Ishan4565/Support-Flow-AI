@@ -52,6 +52,10 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1    # serves both portals
 - **Back up:** stop the app and copy `database\supportflow.db` and the `database\uploads` folder, which holds the images. If an update needs a database change, a `supportflow.pre-migration-*.db` copy is made first.
 - **Reset (deletes every account and ticket):** stop the app and run `Remove-Item database\supportflow.db, database\supportflow.db-*`, then delete `database\uploads`.
 
+## Free online demo
+
+[docs/DEPLOY_RENDER.md](docs/DEPLOY_RENDER.md) explains how to run a demo on Render's free plan. Its database and uploaded images are temporary and are erased on every restart.
+
 ## Images and languages
 
 - **Images:** customers and administrators can attach up to 5 JPEG, PNG or WebP images (8 MB each) to a message. Files are checked by content, stored under random names in `database\uploads`, and served only to the ticket's customer and administrators. Administrators can also add staff-only images to a ticket.

@@ -122,9 +122,20 @@ def _decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
+def _account_mark(user: User) -> str:
+    """Ties a session to this exact account. IDs are reused when a temporary database is
+    recreated, so an ID alone could open someone else's account. Hashes are salted."""
+    return _encode(
+        hmac.new(
+            secret_key(), f"account:{user.password_hash}".encode("utf-8"), hashlib.sha256
+        ).digest()[:16]
+    )
+
+
 def create_session(user: User) -> str:
     payload = {
         "sub": user.id,
+        "acc": _account_mark(user),
         "exp": int(time.time()) + SESSION_SECONDS,
         "nonce": secrets.token_urlsafe(12),
     }
@@ -137,7 +148,8 @@ def create_session(user: User) -> str:
     return f"{encoded}.{signature}"
 
 
-def read_session(token: str) -> int | None:
+def read_session(token: str) -> tuple[int, str] | None:
+    """The user ID and account mark of a valid, unexpired token."""
     try:
         encoded, supplied_signature = token.split(".", 1)
         expected_signature = _encode(
@@ -154,7 +166,7 @@ def read_session(token: str) -> int | None:
             return None
 
         user_id = int(payload["sub"])
-        return user_id if user_id > 0 else None
+        return (user_id, str(payload["acc"])) if user_id > 0 else None
     except (ValueError, TypeError, KeyError, UnicodeError):
         return None
 
@@ -164,14 +176,14 @@ def get_current_user(request: Request, db: Session) -> User:
     if not token:
         raise HTTPException(status_code=401, detail="Please log in.")
 
-    user_id = read_session(token)
-    if user_id is None:
+    session = read_session(token)
+    user = db.get(User, session[0]) if session else None
+    if session is None or (user and not hmac.compare_digest(session[1].encode(), _account_mark(user).encode())):
         raise HTTPException(
             status_code=401,
             detail="Your session is invalid or expired. Please log in again.",
         )
 
-    user = db.get(User, user_id)
     if not user or not user.is_active:
         raise HTTPException(
             status_code=401, detail="Account unavailable. Please log in again."

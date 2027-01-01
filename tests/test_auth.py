@@ -9,9 +9,11 @@ import sys
 import time
 
 import pytest
+from fastapi import HTTPException, Request
 
 from backend.app.main import app
-from backend.app.services.auth import ADMIN_COOKIE_NAME, COOKIE_NAME, LoginThrottle
+from backend.app.services.auth import ADMIN_COOKIE_NAME, COOKIE_NAME, LoginThrottle, create_session, get_current_user
+from database.models import User
 
 ADMIN = {"email": "admin@test.local", "password": "test-only-password"}
 
@@ -100,6 +102,23 @@ def test_wrong_password_forged_cookie_and_throttling(anonymous):
     anonymous.cookies.clear()
     for forged in (token[:-4] + "xxxx", "junk", "a.b"):
         assert anonymous.get("/api/auth/me", headers={"Cookie": f"{COOKIE_NAME}={forged}"}).status_code == 401
+
+
+def test_a_session_never_opens_another_account_with_the_same_id():
+    """A temporary database starts its IDs again after a reset. Old cookies must not match new accounts."""
+    def person(salt):
+        return User(id=1, email="a@test.local", password_hash=f"hash-{salt}", role="customer", is_active=True)
+
+    class Db:
+        def __init__(self, user): self.user = user
+        def get(self, _, user_id): return self.user if user_id == self.user.id else None
+
+    request = Request({"type": "http", "query_string": b"", "headers": [
+        (b"cookie", f"{COOKIE_NAME}={create_session(person(1))}".encode())]})
+    assert get_current_user(request, Db(person(1))).id == 1
+    with pytest.raises(HTTPException) as refused:
+        get_current_user(request, Db(person(2)))
+    assert refused.value.status_code == 401
 
 
 def test_throttle_expires():

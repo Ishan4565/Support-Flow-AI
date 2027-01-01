@@ -1,0 +1,29 @@
+# Free demo on Render: one web service that serves the API and both portals.
+# See docs/DEPLOY_RENDER.md. Never write secret values in this file.
+services:
+  - type: web
+    name: supportflow-ai
+    runtime: python
+    plan: free
+    buildCommand: >-
+      pip install -r requirements-render.txt
+      && npm --prefix customer-portal ci && npm --prefix customer-portal run build
+      && npm --prefix admin-portal ci && npm --prefix admin-portal run build
+    # One worker: the sign-in limiter and the search index live in memory.
+    # No proxy headers: Render trusts every sender, so a forged address could bypass the sign-in limiter.
+    startCommand: python -m uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-proxy-headers
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: SUPPORTFLOW_SECRET_KEY
+        generateValue: true
+      - key: SUPPORTFLOW_ADMIN_EMAIL
+        sync: false
+      - key: SUPPORTFLOW_ADMIN_PASSWORD
+        sync: false
+      - key: SUPPORTFLOW_COOKIE_SECURE
+        value: "true"
+      - key: SUPPORTFLOW_DISABLE_EMBEDDINGS
+        value: "1"
+      - key: SUPPORTFLOW_SEED_DEMO
+        value: "true"
