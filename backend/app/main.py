@@ -1,9 +1,11 @@
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect
@@ -52,6 +54,27 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Comma-separated frontend origins configured in Render.
+# Example:
+# SUPPORTFLOW_CORS_ORIGINS=https://customer-site.onrender.com,https://admin-site.onrender.com
+cors_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "SUPPORTFLOW_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174",
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(auth.router)
 app.include_router(customer.router)
 app.include_router(tickets.router)
@@ -77,7 +100,10 @@ def serve_app(dist: Path, base: str) -> None:
     app.mount(f"{base}/assets", StaticFiles(directory=dist / "assets"))
 
     def page(path: str = ""):
-        if not base and (path in ("api", "admin") or path.startswith(("api/", "admin/"))):
+        if not base and (
+            path in ("api", "admin")
+            or path.startswith(("api/", "admin/"))
+        ):
             raise HTTPException(404, "Not found")
 
         file = (root / path).resolve()
@@ -85,10 +111,16 @@ def serve_app(dist: Path, base: str) -> None:
             return FileResponse(file)
 
         # Revalidate every time, or a cached page can point at assets from an old build.
-        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
+        return FileResponse(
+            root / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     if base:
-        app.get(base, include_in_schema=False)(lambda: RedirectResponse(f"{base}/"))
+        app.get(base, include_in_schema=False)(
+            lambda: RedirectResponse(f"{base}/")
+        )
+
     app.get(f"{base}/{{path:path}}", include_in_schema=False)(page)
 
 
