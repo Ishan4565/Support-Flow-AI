@@ -54,18 +54,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Comma-separated frontend origins configured in Render.
-# Example:
-# SUPPORTFLOW_CORS_ORIGINS=https://customer-site.onrender.com,https://admin-site.onrender.com
-cors_origins = [
-    origin.strip().rstrip("/")
-    for origin in os.getenv(
-        "SUPPORTFLOW_CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,"
-        "http://localhost:5174,http://127.0.0.1:5174",
-    ).split(",")
-    if origin.strip()
+# Production and local frontend origins.
+default_origins = [
+    "https://supportflowai-admin.onrender.com",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
 ]
+
+configured_origins = os.getenv(
+    "SUPPORTFLOW_CORS_ORIGINS", ""
+).split(",")
+
+cors_origins = list(dict.fromkeys(
+    origin.strip().rstrip("/")
+    for origin in default_origins + configured_origins
+    if origin.strip()
+))
 
 app.add_middleware(
     CORSMiddleware,
@@ -83,7 +89,10 @@ app.include_router(system.router)
 
 
 @app.exception_handler(RetrievalUnavailable)
-async def retrieval_unavailable(_: Request, exc: RetrievalUnavailable):
+async def retrieval_unavailable(
+    _: Request,
+    exc: RetrievalUnavailable,
+):
     return JSONResponse(
         {"detail": f"Semantic search is unavailable: {exc}"},
         status_code=503,
@@ -91,13 +100,16 @@ async def retrieval_unavailable(_: Request, exc: RetrievalUnavailable):
 
 
 def serve_app(dist: Path, base: str) -> None:
-    """Serve one built frontend under `base`. Unknown paths get its index.html, so
-    links into the app keep working after a refresh."""
+    """Serve one built frontend under its configured base path."""
+
     if not (dist / "index.html").exists():
         return
 
     root = dist.resolve()
-    app.mount(f"{base}/assets", StaticFiles(directory=dist / "assets"))
+    app.mount(
+        f"{base}/assets",
+        StaticFiles(directory=dist / "assets"),
+    )
 
     def page(path: str = ""):
         if not base and (
@@ -107,10 +119,10 @@ def serve_app(dist: Path, base: str) -> None:
             raise HTTPException(404, "Not found")
 
         file = (root / path).resolve()
+
         if path and file.is_file() and file.is_relative_to(root):
             return FileResponse(file)
 
-        # Revalidate every time, or a cached page can point at assets from an old build.
         return FileResponse(
             root / "index.html",
             headers={"Cache-Control": "no-cache"},
@@ -124,6 +136,6 @@ def serve_app(dist: Path, base: str) -> None:
     app.get(f"{base}/{{path:path}}", include_in_schema=False)(page)
 
 
-# The customer portal answers every remaining path, so it must come last.
+# Customer portal handles remaining frontend routes.
 serve_app(config.ADMIN_DIST, "/admin")
 serve_app(config.CUSTOMER_DIST, "")
